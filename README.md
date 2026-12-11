@@ -4,13 +4,13 @@ A desktop toolkit for translating Nintendo Entertainment System (NES) programs
 into C++ and using execution traces to produce annotated 6502 assembly.
 
 The converter reads iNES 1.0 and NES 2.0 cartridges, maps CPU addresses
-to ROM bytes and decodes 6502 instructions. The NROM, UxROM, CNROM and
+to ROM bytes and finds reachable 6502 instructions. The NROM, UxROM, CNROM and
 AxROM mappings are adapted from
 [Jason Hall's nes2cpp](https://github.com/jasonbrianhall/nes2cpp).
 
 ## Cartridge mapping
 
-From the repository root, use Python 3 and the standard library to look up
+From the repository root, use Python 3.15 and the standard library to look up
 the file offset of the reset vector in your own cartridge image.
 
 ```python
@@ -108,13 +108,47 @@ mapping. It resolves each operand byte separately if an instruction crosses
 a bank boundary. An unknown bank returns `None`. Truncated instructions
 and undocumented opcodes raise `ValueError`.
 
-The converter does not yet support mapper writes, automatic code discovery
-or C++ generation.
+## Static code discovery
+
+Starting from the reset, NMI and IRQ vectors, `discover` follows both
+paths of conditional branches, jumps, calls and possible return sites.
+Each run analyzes one PRG mapping without executing the program.
+
+```python
+from converter.discovery import discover
+
+graph = discover(PrgBanks(rom))
+print(graph.vectors)
+print(len(graph.instructions), "instructions", len(graph.edges), "edges")
+for stop in sorted(graph.stops, key=lambda item: (item.pc, item.reason)):
+    print(f"${stop.pc:04X}", stop.reason, stop.address)
+```
+
+`graph.instructions` maps each physical bank and CPU address to a decoded
+instruction. Each edge records a source, destination and transfer kind.
+Use `selected_bank` to analyze a known selection and `entries` to supply
+additional CPU entry addresses. Without a selection, discovery follows
+only addresses whose mapping is known.
+
+The scanner resolves indirect jumps through ROM pointers and recognizes
+common sequences that assemble a target in RAM or on the stack. It can
+follow split and interleaved pointer tables, including inline tables after
+a call that consumes its own return address. It uses a selector mask or
+range check to bound a table. When the bound is unknown, supply an entry
+count keyed by the dispatch instruction's address, for example
+`discover(banks, table_lengths={0x8120: 4})`. For inline tables, use the
+calling `JSR` address.
+
+Ordinary returns and `BRK` end a path. Inspect `graph.stops` for unknown
+banks, unresolved pointers or table sizes, invalid instruction bytes and
+possible writes to PRG bank registers. An indirect store can end a path
+when its destination depends on RAM. The scanner does not execute mapper
+writes or generate C++.
 
 ## Tests
 
 The tests construct synthetic cartridges in memory. Run them with
-`python3 -m unittest discover -s tests`.
+`python3.15 -m unittest discover -s tests`.
 
 ## License
 
