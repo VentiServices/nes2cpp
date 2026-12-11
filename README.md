@@ -4,8 +4,9 @@ A desktop toolkit for translating Nintendo Entertainment System (NES) programs
 into C++ and using execution traces to produce annotated 6502 assembly.
 
 The converter reads iNES 1.0 and NES 2.0 cartridges, maps CPU addresses
-to ROM bytes and decodes 6502 instructions. The bank mapping is adapted
-from [Jason Hall's nes2cpp](https://github.com/jasonbrianhall/nes2cpp).
+to ROM bytes and decodes 6502 instructions. The NROM, UxROM, CNROM and
+AxROM mappings are adapted from
+[Jason Hall's nes2cpp](https://github.com/jasonbrianhall/nes2cpp).
 
 ## Cartridge mapping
 
@@ -26,6 +27,7 @@ print(banks.file_offset(0xFFFC))
 | Mapper | CPU addresses `$8000`–`$FFFF` |
 | --- | --- |
 | 0 (NROM), 3 (CNROM) | Fixed 32 KiB or a mirrored 16 KiB bank |
+| 1 (MMC1) | A switchable 32 KiB pair or two 16 KiB windows with one fixed |
 | 2 (UxROM) | Switchable 16 KiB at `$8000`, last bank fixed at `$C000` |
 | 7 (AxROM) | One switchable 32 KiB bank |
 
@@ -38,6 +40,31 @@ For direct jumps, `banks.resolve_target(source_bank, source, target)`
 infers the destination bank from the instruction's location. A jump from
 the fixed UxROM bank into the switchable window returns `None` because
 the source alone cannot tell us which bank is selected.
+
+### MMC1 program banks
+
+For mapper 1, `PrgBanks(rom)` assumes the control register's reset mode
+(mode 3). Power-on state can vary. To analyze a known configuration,
+choose the mode explicitly.
+
+```python
+if rom.mapper == 1:
+    banks = PrgBanks(rom, mmc1_mode=2)
+    print(banks.file_offset(0xC000, selected_bank=1))
+```
+
+| PRG mode | `$8000–$BFFF` | `$C000–$FFFF` |
+| --- | --- | --- |
+| 0 or 1 | Even bank of the selected pair | Following odd bank |
+| 2 | First bank | Selected bank |
+| 3 | Selected bank | Last bank |
+
+MMC1 bank numbers identify physical 16 KiB units. On a 512 KiB board,
+selections 0–15 and 16–31 choose different 256 KiB regions. Each region
+has its own first and last banks. Without a known region, a fixed window
+can still return `None`. The mapper supports standard MMC1 layouts
+(submapper 0), older submapper IDs 1, 2 and 4, and the fixed 32 KiB
+layout of submapper 5.
 
 ## Cartridge headers
 
