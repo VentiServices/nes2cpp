@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class Cartridge:
     flags6: int = 0
     nes2: Nes2Header | None = None
     misc_rom: bytes = field(default=b"", repr=False)
+    rom_sha256: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def submapper(self) -> int:
@@ -121,4 +123,5 @@ def parse_ines(data: bytes) -> Cartridge:
         flags6=data[6],
         nes2=nes2,
         misc_rom=data[chr_end:] if misc_count else b"",
+        rom_sha256=sha256(data).hexdigest(),
     )

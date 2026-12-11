@@ -4,8 +4,9 @@ A desktop toolkit for translating Nintendo Entertainment System (NES) programs
 into C++ and using execution traces to produce annotated 6502 assembly.
 
 The converter reads iNES 1.0 and NES 2.0 cartridges, maps CPU addresses
-to ROM bytes and finds reachable 6502 instructions. The NROM, UxROM, CNROM and
-AxROM mappings are adapted from
+to ROM bytes and finds reachable 6502 instructions. An execution trace
+can supply additional entry points. The NROM, UxROM, CNROM and AxROM mappings
+are adapted from
 [Jason Hall's nes2cpp](https://github.com/jasonbrianhall/nes2cpp).
 
 ## Cartridge mapping
@@ -144,6 +145,66 @@ banks, unresolved pointers or table sizes, invalid instruction bytes and
 possible writes to PRG bank registers. An indirect store can end a path
 when its destination depends on RAM. The scanner does not execute mapper
 writes or generate C++.
+
+## Execution traces
+
+A `.trace` file uses UTF-8 JSON Lines, one object per line. The first
+line identifies the format, version and SHA-256 of the complete original
+cartridge image, including the header, trainer and any trailing bytes.
+The next two lines in this synthetic example show execution at `$8000`
+and `$C000` with UxROM bank 2 selected.
+
+```jsonl
+{"format":"nes2cpp.trace","version":1,"rom_sha256":"fb755b965947c9cc9831a100a57561d91b4cc0c18d1b3edd9c294341a80592e0"}
+{"type":"exec","pc":32768,"bank":2,"selected_bank":2}
+{"type":"exec","pc":49152,"bank":7,"selected_bank":2}
+```
+
+`pc` is the CPU opcode address and `bank` is the physical PRG bank
+containing that opcode. `selected_bank` can differ from `bank` in a fixed
+window. Use `null` for an unknown selection only where the mapper can
+still verify the physical bank. Mapper 1 records also require the integer
+`mmc1_mode` (0–3). Omit that field on other mappers.
+
+This example writes the trace above and uses its records for discovery.
+
+```python
+from io import StringIO
+
+from converter.discovery import discover_trace
+from converter.ines import parse_ines
+from converter.trace import BankState, Execution, write_trace
+
+header = b"NES\x1a" + bytes([8, 0, 0x20]) + bytes(9)
+prg = bytearray(8 * 16384)
+bank2 = 2 * 16384
+prg[bank2:bank2 + 3] = bytes.fromhex("4C 00 C0")  # JMP $C000
+prg[7 * 16384] = 0xEA  # NOP in the fixed bank, followed by BRK.
+prg[-6:] = bytes.fromhex("00 80 " * 3)  # All vectors point to $8000.
+sample = parse_ines(header + prg)
+stream = StringIO()
+write_trace(stream, sample, [Execution(0x8000, 2, 2), Execution(0xC000, 7, 2)])
+stream.seek(0)
+graphs = discover_trace(sample, stream)
+graph = graphs[BankState(2)]
+assert graph.observed == {(2, 0x8000), (7, 0xC000)}
+assert (7, 0xC001) in graph.instructions.keys() - graph.observed
+```
+
+For a saved trace, pass an open UTF-8 text file in place of `stream`.
+`read_trace(stream, rom)` validates each record as it is read and yields
+it in order, including repeats. A header alone is a valid empty trace.
+Version 1 accepts only PRG `exec` records. Use JSON integers for addresses,
+bank numbers and modes. Invalid or duplicate fields, incompatible mappings,
+unsupported versions and ROM mismatches raise `ValueError` with the trace
+line number.
+
+`discover_trace` returns a graph per bank state. The default state starts
+from the cartridge vectors as usual. Other states start only from recorded
+addresses. Each graph's `observed` set contains the recorded locations,
+even when an opcode cannot be decoded. Other decoded instructions and
+all control-flow edges are inferred by static discovery. Two consecutive
+records do not establish a transfer between them.
 
 ## Tests
 

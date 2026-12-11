@@ -1,6 +1,6 @@
 """Find reachable 6502 instructions in one static PRG mapping."""
 
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -14,6 +14,8 @@ from .dispatch import (
     inline_table,
     pointer_high,
 )
+from .ines import Cartridge
+from .trace import BankState, read_trace
 
 
 _WRITES = frozenset({"STA", "STX", "STY", "INC", "DEC", "ASL", "LSR", "ROL", "ROR"})
@@ -44,6 +46,7 @@ class Discovery:
     instructions: dict[Location, Instruction] = field(default_factory=dict)
     edges: set[Edge] = field(default_factory=set)
     stops: set[Stop] = field(default_factory=set)
+    observed: set[Location] = field(default_factory=set)
 
 
 def _may_switch_prg(banks: PrgBanks, op: Instruction) -> bool:
@@ -223,7 +226,7 @@ class _Scanner:
             del self.dispatches[site]
         return unresolved
 
-    def run(self, entries: Iterable[int]) -> Discovery:
+    def _seed_vectors(self) -> None:
         for name, address in (("reset", 0xFFFC), ("nmi", 0xFFFA), ("irq", 0xFFFE)):
             pc = self._word(address, address + 1)
             self.result.vectors[name] = pc
@@ -231,6 +234,10 @@ class _Scanner:
                 self.result.stops.add(Stop(address, "unknown_bank", address))
             else:
                 self._schedule(pc)
+
+    def run(self, entries: Iterable[int], *, seed_vectors: bool = True) -> Discovery:
+        if seed_vectors:
+            self._seed_vectors()
         for pc in entries:
             self._schedule(pc)
         unresolved = set()
@@ -261,3 +268,27 @@ def discover(
         if not isinstance(count, int) or not 1 <= count <= 256:
             raise ValueError("expected a PRG dispatch address and 1–256 entries")
     return _Scanner(banks, selected_bank, lengths).run(entries)
+
+
+def discover_trace(rom: Cartridge, source: Iterable[str]) -> dict[BankState, Discovery]:
+    """Add verified execution seeds, keeping each distinct PRG mapping separate."""
+    groups: defaultdict[BankState, set[Location]] = defaultdict(set)
+    for event in read_trace(source, rom):
+        groups[event.state].add(Location(event.bank, event.pc))
+
+    baseline = PrgBanks(rom)
+    default = BankState(None, baseline.mmc1_mode)
+    groups.setdefault(default, set())
+    layouts = {baseline.mmc1_mode: baseline}
+    graphs = {}
+    for state, observed in groups.items():
+        if state.mmc1_mode not in layouts:
+            layouts[state.mmc1_mode] = PrgBanks(rom, mmc1_mode=state.mmc1_mode)
+        scanner = _Scanner(layouts[state.mmc1_mode], state.selected_bank, {})
+        # A selected bank seen during execution says nothing about the reset
+        # bank. Only the ordinary static analysis starts from the vectors.
+        entries = (location.pc for location in sorted(observed))
+        graph = scanner.run(entries, seed_vectors=state == default)
+        graph.observed = observed
+        graphs[state] = graph
+    return graphs
