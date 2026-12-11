@@ -42,8 +42,32 @@ infers the destination bank from the instruction's location. A jump from
 the fixed UxROM bank into the switchable window returns `None` because
 the source alone cannot tell us which bank is selected.
 
-The converter does not yet support NES 2.0, mapper writes, disassembly
-or C++ generation.
+## Instruction decoding
+
+The decoder recognizes all 151 documented NMOS 6502 opcodes. It reads
+one instruction at a time, without executing it.
+
+```python
+from converter.decoder import decode
+
+branch = decode(bytes.fromhex("D0 FC"))
+assert (branch.mnemonic, branch.mode, branch.size) == ("BNE", "relative", 2)
+assert branch.operand == -4
+assert branch.direct_target(0x8003) == 0x8001
+```
+
+`decode(data, offset)` takes a byte offset. `direct_target(pc)` takes the CPU
+address of the opcode and resolves branches, absolute jumps and calls.
+Indirect destinations return `None`. Instruction sizes count encoded bytes,
+so `BRK` occupies one byte even though the CPU skips the following byte.
+
+Use `decode_at(banks, pc, selected_bank)` to read through the cartridge
+mapping. It resolves each operand byte separately if an instruction crosses
+a bank boundary. An unknown bank returns `None`. Truncated instructions
+and undocumented opcodes raise `ValueError`.
+
+The converter does not yet support NES 2.0, mapper writes, automatic code
+discovery or C++ generation.
 
 ## Tests
 
