@@ -31,7 +31,10 @@ def parse_ines(data: bytes) -> Cartridge:
     if data[4] == 0:
         raise ValueError("missing PRG ROM")
 
-    mapper = (data[7] & 0xF0) | (data[6] >> 4)
+    # Older tools wrote signatures across bytes 7–15, including mapper bits.
+    mapper = data[6] >> 4
+    if not any(data[12:16]):
+        mapper |= data[7] & 0xF0
     prg_start = 16 + (512 if data[6] & 0x04 else 0)
     chr_start = prg_start + data[4] * 0x4000
     chr_end = chr_start + data[5] * 0x2000

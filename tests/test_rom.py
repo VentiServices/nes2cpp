@@ -31,6 +31,19 @@ class CartridgeTests(unittest.TestCase):
         self.assertEqual(rom.chr_rom, b"")
         self.assertTrue(rom.uses_chr_ram)
 
+    def test_legacy_text_does_not_change_mapper(self):
+        data = image(8, flags6=0x20)
+        for tail in (b"DiskDude!", b"\0\0\0NI 1.3", b"\x40" + bytes(4) + b"junk"):
+            with self.subTest(tail):
+                rom = parse_ines(data[:7] + tail + data[16:])
+                self.assertEqual(rom.mapper, 2)
+                self.assertEqual(PrgBanks(rom).bank_count, 8)
+
+    def test_clean_mapper_high_bits_survive_extension_bytes(self):
+        data = image(8, flags6=0x20, flags7=0x40)
+        self.assertEqual(parse_ines(data).mapper, 66)
+        self.assertEqual(parse_ines(data[:8] + bytes([1, 1]) + data[10:]).mapper, 66)
+
     def test_invalid_header(self):
         for data, reason in (
             (b"NES\x1a" + bytes(11), "header"),

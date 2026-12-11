@@ -34,6 +34,9 @@ For a switchable window, pass the selected bank when known, as in
 `None`. Invalid addresses and bank numbers raise `ValueError`. File offsets
 include the header and optional trainer.
 
+Some older tools wrote text into the iNES header. When any of bytes 12–15
+are nonzero, the parser uses only the mapper bits in byte 6.
+
 For direct jumps, `banks.resolve_target(source_bank, source, target)`
 infers the destination bank from the instruction's location. A jump from
 the fixed UxROM bank into the switchable window returns `None` because
