@@ -17,6 +17,8 @@ class CartridgeTests(unittest.TestCase):
     def test_sections_and_mapper_number(self):
         rom = parse_ines(image(2, 2, 0x34, 0xA0) + b"trailing data")
         self.assertEqual(rom.mapper, 0xA3)
+        self.assertIsNone(rom.nes2)
+        self.assertEqual(rom.submapper, 0)
         self.assertEqual(rom.trainer, b"T" * 512)
         self.assertEqual(rom.prg_offset, 528)
         self.assertEqual(rom.prg_rom, bytes(16384) + b"\x01" * 16384)
@@ -49,7 +51,6 @@ class CartridgeTests(unittest.TestCase):
             (b"NES\x1a" + bytes(11), "header"),
             (bytes(16), "signature"),
             (image(0), "missing PRG"),
-            (image(flags7=0x08), "NES 2.0"),
         ):
             with self.subTest(reason), self.assertRaisesRegex(ValueError, reason):
                 parse_ines(data)

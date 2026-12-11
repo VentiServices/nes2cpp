@@ -3,8 +3,8 @@
 A desktop toolkit for translating Nintendo Entertainment System (NES) programs
 into C++ and using execution traces to produce annotated 6502 assembly.
 
-The first part of the converter reads iNES 1.0 cartridges and maps CPU
-addresses to bytes in the original ROM file. The bank mapping is adapted
+The converter reads iNES 1.0 and NES 2.0 cartridges, maps CPU addresses
+to ROM bytes and decodes 6502 instructions. The bank mapping is adapted
 from [Jason Hall's nes2cpp](https://github.com/jasonbrianhall/nes2cpp).
 
 ## Cartridge mapping
@@ -34,13 +34,28 @@ For a switchable window, pass the selected bank when known, as in
 `None`. Invalid addresses and bank numbers raise `ValueError`. File offsets
 include the header and optional trainer.
 
-Some older tools wrote text into the iNES header. When any of bytes 12–15
-are nonzero, the parser uses only the mapper bits in byte 6.
-
 For direct jumps, `banks.resolve_target(source_bank, source, target)`
 infers the destination bank from the instruction's location. A jump from
 the fixed UxROM bank into the switchable window returns `None` because
 the source alone cannot tell us which bank is selected.
+
+## Cartridge headers
+
+Use `parse_ines` even when the mapper has no address mapping yet. The
+parser handles linear and exponent-multiplier ROM sizes in NES 2.0.
+
+```python
+print(rom.mapper, rom.submapper)
+if rom.nes2 is not None:
+    print(rom.nes2.prg_ram_size, rom.nes2.prg_nvram_size)
+```
+
+NES 2.0 declares volatile and nonvolatile RAM sizes explicitly. The
+parser reports them in bytes and keeps any declared miscellaneous ROMs
+together in `rom.misc_rom`. On iNES 1.0 images, absent CHR ROM implies
+CHR RAM. Some older tools wrote text into the iNES 1.0 header, so nonzero
+padding in bytes 12–15 causes the parser to use only the mapper bits in
+byte 6. NES 2.0 uses all 12 mapper bits regardless of those fields.
 
 ## Instruction decoding
 
@@ -66,8 +81,8 @@ mapping. It resolves each operand byte separately if an instruction crosses
 a bank boundary. An unknown bank returns `None`. Truncated instructions
 and undocumented opcodes raise `ValueError`.
 
-The converter does not yet support NES 2.0, mapper writes, automatic code
-discovery or C++ generation.
+The converter does not yet support mapper writes, automatic code discovery
+or C++ generation.
 
 ## Tests
 
