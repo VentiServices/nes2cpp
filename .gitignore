@@ -1,0 +1,10 @@
+# Local builds and tools
+/build/
+/.tools/
+__pycache__/
+*.o
+
+# Local ROMs, execution traces and save files
+*.nes
+*.trace
+*.sav
